@@ -139,11 +139,14 @@ AQI-Report-Generator/
 
 ---
 
-## Limitations
+## Future Work
 
-- Dataset provides composite AQI values; individual pollutant breakdowns are inferred for WHO comparisons.
-- Data is a point-in-time snapshot, not a live feed or forecast.
-- Gemini features require an internet connection; all other features work offline.
+- Integrate individual pollutant data (PM2.5, PM10, NO₂, O₃) for direct WHO guideline comparison
+- Connect to live CPCB API feeds for real-time AQI updates
+- Add time-series forecasting and trend analysis for AQI prediction
+- Expand Kannada localization to additional states and regional languages
+- Enable offline-capable Gemini advisories with on-device or cached models
+- Deploy as a public web application with user alerts and notifications
 
 ---
 
