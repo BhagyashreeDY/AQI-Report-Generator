@@ -1,6 +1,6 @@
 """
-AQI Health Intelligence System
-Air Quality Health Impact Report Generator for Vulnerable Populations
+AQI Health Impact Generator
+Air Quality Health Impact Report Generator
 Hackathon PS-EN8 | CPCB Dataset | Gemini AI | Streamlit
 """
 
@@ -10,7 +10,7 @@ import datetime
 
 # ── Page config (MUST be first Streamlit call) ────────────────────────────────
 st.set_page_config(
-    page_title="AQI Health Intelligence System",
+    page_title="AQI Health Impact Generator",
     page_icon="🌿",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -45,6 +45,8 @@ from utils.ui_components import (
     render_advisory_cards,
     render_kannada_advisory_cards,
     render_risk_summary_cards,
+    cache_advisory,
+    has_gemini_advisory,
     sync_advisory_on_city_change,
     get_city_aqi_data,
     CAT_COLORS_HEX,
@@ -75,8 +77,8 @@ with st.sidebar:
     st.markdown("""
     <div style='text-align:center; padding: 0.5rem 0 1rem;'>
         <div style='font-size:2.5rem;'>🌿</div>
-        <div style='font-size:1.1rem; font-weight:700; color:#7986CB;'>AQI Health Intelligence</div>
-        <div style='font-size:0.75rem; color:#8b949e;'>Air Quality Health Intelligence</div>
+        <div style='font-size:1rem; font-weight:700; color:#7986CB; line-height:1.3;
+             word-wrap:break-word; overflow-wrap:break-word;'>AQI Health Impact Generator</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -131,6 +133,8 @@ with st.sidebar:
         selected_city = None
         st.warning("No cities available for the selected state.")
 
+gemini_key = (gemini_key or st.session_state.get("gemini_api_key", "") or "").strip()
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # MAIN CONTENT
@@ -139,12 +143,14 @@ with st.sidebar:
 render_sidebar_menu_button()
 
 st.markdown("""
-<div style='padding: 0.5rem 0 1rem;'>
-    <h1 style='color:#7986CB; margin:0; font-size:1.8rem;'>
+<div class="dashboard-header" style='padding: 0.5rem 0 1rem;'>
+    <h1 style='color:#7986CB; margin:0; font-size:clamp(1.25rem, 2.5vw, 1.8rem);
+        line-height:1.25; word-wrap:break-word; overflow-wrap:break-word;'>
         🌿 Air Quality Health Impact Report Generator
     </h1>
-    <p style='color:#8b949e; margin:0.2rem 0 0; font-size:0.9rem;'>
-        Powered by CPCB Real-Time Data · WHO Guidelines · Google Gemini AI
+    <p style='color:#8b949e; margin:0.35rem 0 0; font-size:0.88rem; line-height:1.45;
+        max-width:52rem; word-wrap:break-word; overflow-wrap:break-word;'>
+        Converting AQI data into personalized health advisories for vulnerable populations.
     </p>
 </div>
 """, unsafe_allow_html=True)
@@ -246,11 +252,23 @@ with tab2:
         st.info("Select a city from the sidebar to view advisories.")
     else:
         valid_city, city_aqi, city_category, city_state = get_city_aqi_data(df, selected_city)
-        sync_advisory_on_city_change(selected_city, "en")
+        en_city_changed = sync_advisory_on_city_change(selected_city, "en")
 
         if len(valid_city) == 0:
             st.warning(f"No valid AQI data available for {selected_city}. Try another city.")
         else:
+            if gemini_key and en_city_changed and not has_gemini_advisory("en"):
+                with st.spinner("Generating personalized health advisory using Gemini AI..."):
+                    advisory = generate_advisory(
+                        api_key=gemini_key,
+                        city=selected_city,
+                        state=city_state,
+                        aqi=city_aqi,
+                        category=city_category,
+                        language="English",
+                    )
+                cache_advisory("en", selected_city, advisory, city_aqi, city_category)
+
             col_h1, col_h2 = st.columns([2, 1])
             with col_h1:
                 st.markdown(f"## 🏙️ {selected_city}, {city_state}")
@@ -275,7 +293,12 @@ with tab2:
             st.markdown('<div class="section-header">🤖 Health Advisories (English)</div>', unsafe_allow_html=True)
 
             if gemini_key:
-                if st.button("🔄 Regenerate with Gemini AI", type="primary", key="gen_en"):
+                gen_label = (
+                    "🔄 Regenerate with Gemini AI"
+                    if has_gemini_advisory("en")
+                    else "✨ Generate Advisory with Gemini AI"
+                )
+                if st.button(gen_label, type="primary", key="gen_en"):
                     with st.spinner("Generating personalized health advisory using Gemini AI..."):
                         advisory = generate_advisory(
                             api_key=gemini_key,
@@ -285,11 +308,12 @@ with tab2:
                             category=city_category,
                             language="English",
                         )
-                    st.session_state["en_advisory"] = advisory
-                    st.session_state["en_city"] = selected_city
-                    st.session_state["en_gemini"] = True
-                    st.session_state["en_aqi"] = city_aqi
-                    st.session_state["en_category"] = city_category
+                    cache_advisory("en", selected_city, advisory, city_aqi, city_category)
+                elif has_gemini_advisory("en"):
+                    st.caption(
+                        f"Showing previously generated advisory for **{selected_city}**. "
+                        "Use the button above to regenerate."
+                    )
             else:
                 st.info(GEMINI_FALLBACK_MSG)
 
@@ -326,7 +350,7 @@ with tab3:
         st.info("ಸಲಹೆಗಳನ್ನು ವೀಕ್ಷಿಸಲು sidebar ನಿಂದ ನಗರವನ್ನು ಆಯ್ಕೆ ಮಾಡಿ.")
     else:
         valid_city_k, city_aqi_k, city_category_k, city_state_k = get_city_aqi_data(df, selected_city)
-        sync_advisory_on_city_change(selected_city, "kn")
+        kn_city_changed = sync_advisory_on_city_change(selected_city, "kn")
 
         city_kn = to_kannada_city(selected_city)
         state_kn = to_kannada_state(city_state_k) if city_state_k else ""
@@ -335,6 +359,18 @@ with tab3:
         if len(valid_city_k) == 0:
             st.warning(f"{city_kn} ಗಾಗಿ ಯಾವುದೇ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ.")
         else:
+            if gemini_key and kn_city_changed and not has_gemini_advisory("kn"):
+                with st.spinner("ಕನ್ನಡದಲ್ಲಿ ಆರೋಗ್ಯ ಸಲಹೆ ರಚಿಸಲಾಗುತ್ತಿದೆ..."):
+                    kn_advisory = generate_advisory(
+                        api_key=gemini_key,
+                        city=selected_city,
+                        state=city_state_k,
+                        aqi=city_aqi_k,
+                        category=city_category_k,
+                        language="Kannada",
+                    )
+                cache_advisory("kn", selected_city, kn_advisory, city_aqi_k, city_category_k)
+
             badge_color_k = CAT_COLORS_HEX.get(city_category_k, "#888")
 
             st.markdown(f"## 🏙️ {city_kn}, {state_kn} — ಕನ್ನಡ ಆರೋಗ್ಯ ಸಲಹೆ")
@@ -348,7 +384,12 @@ with tab3:
             st.markdown("---")
 
             if gemini_key:
-                if st.button("🔄 Gemini AI ನೊಂದಿಗೆ ಮರು-ರಚಿಸಿ", type="primary", key="gen_kn"):
+                kn_label = (
+                    "🔄 Gemini AI ನೊಂದಿಗೆ ಮರು-ರಚಿಸಿ"
+                    if has_gemini_advisory("kn")
+                    else "✨ Gemini AI ನೊಂದಿಗೆ ಸಲಹೆ ರಚಿಸಿ"
+                )
+                if st.button(kn_label, type="primary", key="gen_kn"):
                     with st.spinner("ಕನ್ನಡದಲ್ಲಿ ಆರೋಗ್ಯ ಸಲಹೆ ರಚಿಸಲಾಗುತ್ತಿದೆ..."):
                         kn_advisory = generate_advisory(
                             api_key=gemini_key,
@@ -358,9 +399,12 @@ with tab3:
                             category=city_category_k,
                             language="Kannada",
                         )
-                    st.session_state["kn_advisory"] = kn_advisory
-                    st.session_state["kn_city"] = selected_city
-                    st.session_state["kn_gemini"] = True
+                    cache_advisory("kn", selected_city, kn_advisory, city_aqi_k, city_category_k)
+                elif has_gemini_advisory("kn"):
+                    st.caption(
+                        f"**{city_kn}** ಗಾಗಿ ಹಿಂದೆ ರಚಿಸಿದ ಸಲಹೆಯನ್ನು ತೋರಿಸಲಾಗುತ್ತಿದೆ. "
+                        "ಮರು-ರಚಿಸಲು ಮೇಲಿನ ಬಟನ್ ಒತ್ತಿರಿ."
+                    )
             else:
                 st.info(GEMINI_FALLBACK_MSG_KN)
 
@@ -556,10 +600,9 @@ with tab5:
 st.markdown("---")
 st.markdown("""
 <div style='text-align:center; color:#8b949e; font-size:0.8rem; padding:0.5rem;'>
-    🌿 AQI Health Intelligence System &nbsp;|&nbsp;
+    🌿 AQI Health Impact Generator &nbsp;|&nbsp;
     Dataset: CPCB Real-Time AQI (30 May 2026) &nbsp;|&nbsp;
     Guidelines: WHO Air Quality Guidelines 2021 &nbsp;|&nbsp;
-    AI: Google Gemini &nbsp;|&nbsp;
-    VayuRaksha AQI Health Intelligence System
+    AI: Google Gemini
 </div>
 """, unsafe_allow_html=True)

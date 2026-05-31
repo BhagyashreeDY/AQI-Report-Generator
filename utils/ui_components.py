@@ -366,16 +366,51 @@ def render_risk_summary_cards(category: str, impact: dict):
             """, unsafe_allow_html=True)
 
 
-def sync_advisory_on_city_change(city: str, prefix: str):
-    """Auto-load WHO fallback when city changes; preserve Gemini output until city changes."""
+def _advisory_cache_key(prefix: str) -> str:
+    return f"{prefix}_advisory_cache"
+
+
+def cache_advisory(prefix: str, city: str, text: str, aqi, category, gemini: bool = True):
+    """Store Gemini advisory for a city and set active session display fields."""
+    cache = st.session_state.setdefault(_advisory_cache_key(prefix), {})
+    cache[city] = {"text": text, "aqi": aqi, "category": category, "gemini": gemini}
+    st.session_state[f"{prefix}_advisory"] = text
+    st.session_state[f"{prefix}_city"] = city
+    st.session_state[f"{prefix}_gemini"] = gemini
+    st.session_state[f"{prefix}_aqi"] = aqi
+    st.session_state[f"{prefix}_category"] = category
+
+
+def load_cached_advisory(prefix: str, city: str):
+    """Return cached advisory dict for a city, or None."""
+    return st.session_state.get(_advisory_cache_key(prefix), {}).get(city)
+
+
+def has_gemini_advisory(prefix: str) -> bool:
+    adv = st.session_state.get(f"{prefix}_advisory", "__fallback__")
+    return adv != "__fallback__" and bool(st.session_state.get(f"{prefix}_gemini"))
+
+
+def sync_advisory_on_city_change(city: str, prefix: str) -> bool:
+    """Load cached Gemini advisory or WHO fallback when the selected city changes."""
     tracker_key = f"{prefix}_tracked_city"
-    if st.session_state.get(tracker_key) != city:
-        st.session_state[tracker_key] = city
+    if st.session_state.get(tracker_key) == city:
+        return False
+
+    st.session_state[tracker_key] = city
+    st.session_state[f"{prefix}_city"] = city
+    cached = load_cached_advisory(prefix, city)
+    if cached and cached.get("gemini") and cached.get("text"):
+        st.session_state[f"{prefix}_advisory"] = cached["text"]
+        st.session_state[f"{prefix}_gemini"] = True
+        st.session_state[f"{prefix}_aqi"] = cached.get("aqi")
+        st.session_state[f"{prefix}_category"] = cached.get("category")
+    else:
         st.session_state[f"{prefix}_advisory"] = "__fallback__"
-        st.session_state[f"{prefix}_city"] = city
         st.session_state[f"{prefix}_gemini"] = False
         st.session_state.pop(f"{prefix}_aqi", None)
         st.session_state.pop(f"{prefix}_category", None)
+    return True
 
 
 def get_city_aqi_data(df, city: str):
@@ -405,6 +440,8 @@ __all__ = [
     "render_advisory_cards",
     "render_kannada_advisory_cards",
     "render_risk_summary_cards",
+    "cache_advisory",
+    "has_gemini_advisory",
     "sync_advisory_on_city_change",
     "get_city_aqi_data",
 ]
